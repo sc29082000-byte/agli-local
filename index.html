@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Agli Local · Mumbai local trains on a map</title>
+<meta name="description" content="See Mumbai local trains move on a map, check the next local from your station and find trains between two stations.">
+<meta name="theme-color" content="#101214">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23101214'/><path d='M9 7h14v15H9zM11 26l2-4M21 26l-2-4' fill='none' stroke='%23ffb21a' stroke-width='3'/><path d='M9 14h14' stroke='%23ffb21a' stroke-width='3'/></svg>">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Mukta:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
+<link rel="stylesheet" href="style.css">
+<script defer src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js" integrity="sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF" crossorigin="anonymous"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<div id="map" role="region" aria-label="Map of Mumbai local trains"></div>
+<section id="ride" aria-label="Ride" hidden>
+  <div id="rideBoard"><span id="rideLine"></span><b id="rideName"></b></div>
+  <p id="rideInfo"></p>
+  <div><button id="voice" aria-pressed="false">Announcements off</button><button id="endRide">End ride</button></div>
+</section>
+<div id="lines" role="group" aria-label="Show or hide lines"></div>
+<main>
+  <header>
+    <h1>Agli Local</h1>
+    <p id="count"></p>
+  </header>
+  <button id="live"></button>
+  <nav>
+    <button data-view="station" aria-pressed="true">Station</button>
+    <button data-view="trip" aria-pressed="false">From – To</button>
+  </nav>
+  <form id="pick">
+    <label id="fromBox"><span>Station</span><input id="from" list="names" autocomplete="off" required></label>
+    <button type="button" id="near">Near me</button>
+    <button type="button" id="swap" hidden>Swap</button>
+    <label id="toBox" hidden><span>To</span><input id="to" list="names" autocomplete="off"></label>
+  </form>
+  <datalist id="names"></datalist>
+  <p id="msg" role="alert"></p>
+  <section id="out" aria-label="Trains">Loading timetable…</section>
+  <footer>
+    <p>Delays come from <a href="https://loko.devh.in/docs">Loko</a> (RailRadar reports) and can be a few minutes old or wrong. Between reports, positions are worked out from the timetable plus the delay. Faded trains have no report and follow the timetable. Cancellations and mega blocks do not show. Outstation trains are left out.</p>
+    <p>Timetables used: Western Feb 2026, Harbour Oct 2024, Trans-Harbour Jan 2024, Uran Dec 2025. The source gives no date for Central. Times may have changed since. Not an official railway service.</p>
+    <p>Timetable: <a href="https://git.sr.ht/~sphericalkat/rush-hour">Rush Hour</a> by Amogh Lele (<a href="LICENCE-DATA.txt">MIT</a>) via <a href="https://github.com/reclaimchennai/India_GTFS">India_GTFS</a>. Map © OpenStreetMap contributors.</p>
+  </footer>
+</main>
+</body>
+</html>
