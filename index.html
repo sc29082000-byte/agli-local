@@ -10,16 +10,18 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Mukta:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 <script defer src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js" integrity="sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF" crossorigin="anonymous"></script>
-<script type="module" src="app.js"></script>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.184.0/build/three.module.min.js"},"integrity":{"https://unpkg.com/three@0.184.0/build/three.module.min.js":"sha384-35WaVqXNGvw49+RCXk67Ci9ebo55/5+CfirDbAVSG21KV8/7gO4xwIkhA5ZRcUHc","https://unpkg.com/three@0.184.0/build/three.core.min.js":"sha384-/2vXInuUL2LKgd3n86c5RIzG+YC7vk3zYPTknaEkF2H2sauHtaOrS8swZ+MURxU6"}}</script>
+<script type="module" src="app.js?v=3"></script>
 </head>
 <body>
 <div id="map" role="region" aria-label="Map of Mumbai local trains"></div>
 <section id="ride" aria-label="Ride" hidden>
   <div id="rideBoard"><span id="rideLine"></span><b id="rideName"></b></div>
   <p id="rideInfo"></p>
-  <div><button id="voice" aria-pressed="false">Announcements off</button><button id="endRide">End ride</button></div>
+  <div id="views" role="group" aria-label="Camera"><button data-cam="chase" aria-pressed="false">Chase</button><button data-cam="front" aria-pressed="false">Front</button><button data-cam="cab" aria-pressed="false">Cab</button><button data-cam="door" aria-pressed="false">Door</button><button data-cam="window" aria-pressed="false">Window</button><button data-cam="side" aria-pressed="false">Side</button><button data-cam="aerial" aria-pressed="false">Aerial</button></div>
+  <div><button id="light" aria-label="Change the light">Now</button><button id="voice" aria-pressed="false">Voice off</button><button id="endRide">End ride</button></div>
 </section>
 <div id="lines" role="group" aria-label="Show or hide lines"></div>
 <main>
@@ -32,6 +34,7 @@
     <button data-view="station" aria-pressed="true">Station</button>
     <button data-view="trip" aria-pressed="false">From – To</button>
   </nav>
+  <button id="ac" aria-pressed="false">AC locals only</button>
   <form id="pick">
     <label id="fromBox"><span>Station</span><input id="from" list="names" autocomplete="off" required></label>
     <button type="button" id="near">Near me</button>
@@ -43,8 +46,9 @@
   <section id="out" aria-label="Trains">Loading timetable…</section>
   <footer>
     <p>Delays come from <a href="https://loko.devh.in/docs">Loko</a> (RailRadar reports) and can be a few minutes old or wrong. Between reports, positions are worked out from the timetable plus the delay. Faded trains have no report and follow the timetable. Cancellations and mega blocks do not show. Outstation trains are left out.</p>
+    <p>Platform numbers are the usual ones, worked out from the track layout, the timetable and sample train reports. They can change on the day. Always check the station indicator.</p>
     <p>Timetables used: Western Feb 2026, Harbour Oct 2024, Trans-Harbour Jan 2024, Uran Dec 2025. The source gives no date for Central. Times may have changed since. Not an official railway service.</p>
-    <p>Timetable: <a href="https://git.sr.ht/~sphericalkat/rush-hour">Rush Hour</a> by Amogh Lele (<a href="LICENCE-DATA.txt">MIT</a>) via <a href="https://github.com/reclaimchennai/India_GTFS">India_GTFS</a>. Map © OpenStreetMap contributors.</p>
+    <p>Timetable: <a href="https://git.sr.ht/~sphericalkat/rush-hour">Rush Hour</a> by Amogh Lele (<a href="LICENCE-DATA.txt">MIT</a>) via <a href="https://github.com/reclaimchennai/India_GTFS">India_GTFS</a>. Map, tracks and platforms © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL).</p>
   </footer>
 </main>
 </body>

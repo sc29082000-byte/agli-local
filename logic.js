@@ -57,25 +57,30 @@ export function along(line, f) {
   };
 }
 
-// The whole trip as one line measured in metres, so a train can be laid out along it.
-export function route(data, { stops }) {
-  const k = Math.cos(19.1 * Math.PI / 180) * 111320, pts = [], at = [], stopAt = [0];
-  for (let i = 0; i < stops.length - 1; i++) {
-    for (const p of data.pairs[stops[i] + "," + stops[i + 1]]) {
-      const q = pts.at(-1), d = q ? Math.hypot((p[0] - q[0]) * k, (p[1] - q[1]) * 110570) : 0;
-      if (q && d < 0.01) continue;
-      pts.push(p); at.push((at.at(-1) ?? 0) + d);
-    }
-    stopAt.push(at.at(-1));
-  }
-  return { pts, at, stopAt };
+// rails.json stores lines as steps of 5 cm, east and north
+export function unpack(v) {
+  const out = []; let x = 0, y = 0;
+  for (let i = 0; i < v.length; i += 2) out.push([(x += v[i]) / 20, (y += v[i + 1]) / 20]);
+  return out;
 }
-export function pointAt({ pts, at }, metres) {
-  const m = Math.max(0, Math.min(at.at(-1), metres));
-  let i = 1;
-  while (i < at.length - 1 && at[i] < m) i++;
-  const r = (m - at[i - 1]) / (at[i] - at[i - 1]), [a, b] = [pts[i - 1], pts[i]];
-  return [a[0] + r * (b[0] - a[0]), a[1] + r * (b[1] - a[1])];
+// The whole trip along the real tracks, platform to platform, in metres east and north of the origin.
+// It runs on a little past the first and last stop so that a whole train has track under it.
+export function railPath(data, rails, { stops, trip }) {
+  const pts = [], at = [], stopAt = [], k = Math.cos(19.1 * Math.PI / 180) * 111320, [lon, lat] = rails.origin;
+  const add = list => { for (const p of list) { const q = pts.at(-1), d = q ? Math.hypot(p[0] - q[0], p[1] - q[1]) : 0; if (q && d < 0.01) continue; pts.push(p); at.push((at.at(-1) ?? 0) + d); } };
+  const label = i => (data.pf[trip[8]][i] ?? "").split("/")[0], legs = stops.slice(1).map((s, i) => rails.legs[`${stops[i]}:${label(i)}>${s}:${label(i + 1)}`]);
+  if (legs[0]) add(unpack(legs[0][1]).reverse());
+  stopAt.push(at.at(-1) ?? 0);
+  legs.forEach((leg, i) => { 
+    if (leg) add(unpack(leg[0]));
+    else { // no mapped tracks (Dahanu Road): follow the line on the map, easing into the real track at the other station
+      const ends = [pts.at(-1), legs[i + 1] && unpack(legs[i + 1][0])[0]];
+      add(data.pairs[stops[i] + "," + stops[i + 1]].map(p => [(p[0] - lon) * k, (p[1] - lat) * 110570]).filter(p => ends.every(e => !e || Math.hypot(p[0] - e[0], p[1] - e[1]) > 300)));
+      if (ends[1]) add([ends[1]]);
+    }
+    stopAt.push(at.at(-1)); });
+  if (legs.at(-1)) add(unpack(legs.at(-1)[2]));
+  return { pts, at, stopAt };
 }
 
 export function departures(data, station, now, span = 180) {

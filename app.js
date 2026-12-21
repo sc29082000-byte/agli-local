@@ -1,4 +1,4 @@
-import { istMinutes, parseLive, running, progress, along, route, pointAt, departures, journeys } from "./logic.js";
+import { istMinutes, parseLive, running, progress, along, railPath, departures, journeys } from "./logic.js?v=3";
 
 const LINES = {
   W: ["Western", "#b8432c", "Virar", "Churchgate"], C: ["Central", "#24589f", "Kalyan", "CSMT"],
@@ -14,7 +14,7 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch { retu
 
 let data;
 try {
-  const r = await fetch("data.json");
+  const r = await fetch("data.json?v=3");
   if (!r.ok) throw r.status;
   data = await r.json();
 } catch (e) {
@@ -27,49 +27,58 @@ const clock = m => { const t = Math.floor(m) % 1440, h = Math.floor(t / 60); ret
 const wait = m => { const d = Math.floor(m) - Math.floor(now()); return d <= 0 ? "now" : d < 60 ? `${d} min` : `${Math.floor(d / 60)} h ${d % 60} min`; };
 const kind = t => (t[4] ? "Fast" : "Slow") + (t[1] ? " AC" : "");
 const key = r => r.trip[0] + "@" + r.day;
+const booked = (r, i) => r.day * 1440 + r.trip[7][i]; // the original timetable time, without the delay
+const pf = (r, i) => data.pf[r.trip[8]]?.[i] ?? "";
+const chip = p => p ? `<b class="pf"><abbr title="Usual platform">PF</abbr> ${p}</b>` : "";
+const title = (r, i = 0) => `${clock(booked(r, i)).slice(0, -3)} ${name(r.stops.at(-1))} ${r.trip[4] ? "Fast" : "Slow"}`; // as people call it: 9:02 Virar Fast
+const shifted = (r, i) => r.late ? ` · expected ${clock(r.base + r.trip[7][i])}` : "";
 const status = r => r.late === null ? `<em>Timetable only</em>` : r.late > 1 ? `<em class="late">${r.late} min late</em>` : `<em class="ok">${r.late < -1 ? `${-r.late} min early` : "On time"}</em>`;
 
-const state = { view: "station", from: Math.max(0, find(store.get("from") ?? "Dadar")), to: find(store.get("to") ?? ""), dir: "", open: null, hidden: new Set() };
+const state = { view: "station", from: Math.max(0, find(store.get("from") ?? "Dadar")), to: find(store.get("to") ?? ""), dir: "", open: null, hidden: new Set(), ac: store.get("ac") === "1" };
+const acOnly = Object.create(data, { trips: { value: data.trips.filter(t => t[1]) } });
+const pool = () => state.ac ? acOnly : data; // what the map and the lists choose from
 let shown = new Map(); // key -> run, for whatever the list or map can open
 
 // ---------- panel
 $("names").innerHTML = data.stations.map(s => `<option value="${s[0]}">${s[1]}</option>`).join("");
 $("lines").innerHTML = Object.entries(LINES).map(([k, l]) => `<button data-line="${k}" aria-pressed="true" style="--c:${l[1]}">${l[0]}</button>`).join("");
+$("ac").setAttribute("aria-pressed", state.ac);
 
-const row = (r, time, title, sub, right) => { shown.set(key(r), r);
-  return `<li><button class="row" data-run="${key(r)}" style="--c:var(--${r.trip[2]})"><time>${clock(time)}</time><span><strong>${title}</strong><small>${sub}</small></span><span class="in">${right}</span></button></li>`; };
+const row = (r, i, head, sub, right) => { shown.set(key(r), r);
+  return `<li><button class="row" data-run="${key(r)}" style="--c:var(--${r.trip[2]})"><time>${clock(booked(r, i))}</time><span><strong>${head} ${chip(pf(r, i))}</strong><small>${sub}</small></span><span class="in">${right}</span></button></li>`; };
 const tag = r => `<i>${LINES[r.trip[2]][0]}</i> · ${kind(r.trip)} · ${status(r)}`;
 
 function board() {
-  const all = departures(data, state.from, now());
+  const all = departures(pool(), state.from, now());
   const dirs = [...new Set(all.map(d => d.trip[2] + d.trip[3]))].sort();
   if (!dirs.includes(state.dir)) state.dir = "";
   const list = all.filter(d => !state.dir || d.trip[2] + d.trip[3] === state.dir).slice(0, 25);
   const [, mr] = data.stations[state.from];
-  if (!list.length) return `<p class="empty">No local leaves ${name(state.from)} in the next 3 hours.</p>`;
+  if (!list.length) return `<p class="empty">No ${state.ac ? "AC local" : "local"} leaves ${name(state.from)} in the next 3 hours.</p>`;
   const n = list[0]; shown.set(key(n), n);
-  return `<button class="led" data-run="${key(n)}"><small><span>${name(state.from)} ${mr}</span><span>${clock(n.at)} · ${status(n)}</span></small>
-    <div><b>${name(n.stops.at(-1))}</b><span title="${kind(n.trip)}">${n.trip[4] ? "F" : "S"}</span><span>${wait(n.at)}</span></div></button>
+  return `<button class="led" data-run="${key(n)}"><small><span>${name(state.from)} ${mr}</span><span>${status(n)}${shifted(n, n.i)}</span></small>
+    <div><b>${name(n.stops.at(-1))}</b><span title="${kind(n.trip)}">${n.trip[4] ? "F" : "S"}</span><span>${wait(n.at)}</span></div>
+    <small><span>${title(n, n.i)}${n.trip[1] ? " AC" : ""}</span>${pf(n, n.i) ? `<span class="on">Platform ${pf(n, n.i)}</span>` : ""}</small></button>
     <div class="dirs" role="group" aria-label="Direction"><button data-dir="" aria-pressed="${!state.dir}">All</button>${dirs.map(d =>
       `<button data-dir="${d}" aria-pressed="${d === state.dir}">${LINES[d[0]][0]} → ${LINES[d[0]][2 + +d[1]]}</button>`).join("")}</div>
-    <ol>${list.slice(1).map(d => row(d, d.at, name(d.stops.at(-1)), tag(d), wait(d.at))).join("")}</ol>`;
+    <ol>${list.slice(1).map(d => row(d, d.i, name(d.stops.at(-1)), tag(d) + shifted(d, d.i), wait(d.at))).join("")}</ol>`;
 }
 
 function trips() {
   if (state.to < 0) return `<p class="empty">Choose where you are going.</p>`;
   if (state.to === state.from) return `<p class="empty">Choose two different stations.</p>`;
-  const list = journeys(data, state.from, state.to, now()).slice(0, 25);
-  if (!list.length) return `<p class="empty">No direct local or single-change route in the next 3 hours.</p>`;
+  const list = journeys(pool(), state.from, state.to, now()).slice(0, 25);
+  if (!list.length) return `<p class="empty">No ${state.ac ? "AC local, direct or with one change," : "direct local or single-change route"} in the next 3 hours.</p>`;
   return (list[0].legs[1] ? `<p class="sub">No direct local. These need one change.</p>` : "") + `<ol>${list.map(({ dep, arr, legs: [a, b] }) =>
-    row(a, dep, b ? `Change at ${name(b.stops[b.i])}` : `${name(a.stops.at(-1))} local`,
-      (b ? `${tag(a)} to ${name(a.stops.at(-1))}, then ${clock(b.at)} ${tag(b)} to ${name(b.stops.at(-1))}` : tag(a)) + `<br>Arrives ${clock(arr)}, ${arr - dep} min`, wait(dep))).join("")}</ol>`;
+    row(a, a.i, b ? `Change at ${name(b.stops[b.i])}` : `${name(a.stops.at(-1))} local`,
+      (b ? `${tag(a)} to ${name(a.stops.at(-1))}, then the ${title(b, b.i)} from PF ${pf(b, b.i) || "?"} · ${tag(b)}` : tag(a)) + `<br>Arrives ${clock(arr)}, ${arr - dep} min`, wait(dep))).join("")}</ol>`;
 }
 
 function detail(r) {
   const m = now() - r.base, t = r.trip[7], next = t.findIndex(x => x > m);
-  return `<button class="back" data-back>← Back</button><h2>${name(r.stops[0])} to ${name(r.stops.at(-1))}</h2>
-    <p class="sub">${r.trip[0]} · ${LINES[r.trip[2]][0]} · ${kind(r.trip)} · ${status(r)}<br>${next < 0 ? "Trip finished" : next ? `Next stop ${name(r.stops[next])}, ${wait(r.base + t[next])}` : `Starts in ${wait(r.base + t[0])}`}</p>
-    ${next > 0 && map ? `<button class="go" data-ride>Ride this train in 3D</button>` : ""}<ol class="stops" style="--c:var(--${r.trip[2]})">${r.stops.map((s, i) => `<li class="${t[i] <= m ? "gone" : i === next ? "next" : ""}"><span>${name(s)}</span><span>${clock(r.base + t[i])}</span></li>`).join("")}</ol>`;
+  return `<button class="back" data-back>← Back</button><h2>${title(r)}</h2>
+    <p class="sub">${clock(booked(r, 0))} from ${name(r.stops[0])} · train ${r.trip[0]} · ${LINES[r.trip[2]][0]} · ${kind(r.trip)} · ${status(r)}<br>${next < 0 ? "Trip finished" : next ? `Next stop ${name(r.stops[next])}${pf(r, next) ? `, platform ${pf(r, next)}` : ""}, ${wait(r.base + t[next])}` : `Starts in ${wait(r.base + t[0])}`}</p>
+    ${next > 0 && map ? `<button class="go" data-ride>Ride this train in 3D</button>` : ""}<p class="sub small">${r.late ? "Original time, then the expected time. " : ""}PF is the usual platform. It can change, so check the station indicator.</p><ol class="stops" style="--c:var(--${r.trip[2]})">${r.stops.map((s, i) => `<li class="${t[i] <= m ? "gone" : i === next ? "next" : ""}"><span>${name(s)}</span>${chip(pf(r, i)) || "<b></b>"}<span>${clock(booked(r, i))}${r.late ? `<small>${clock(r.base + t[i])}</small>` : ""}</span></li>`).join("")}</ol>`;
 }
 
 function render() {
@@ -134,9 +143,9 @@ const feature = (type, coordinates, properties) => ({ type: "Feature", geometry:
 let map, ready = false, live = new Map(), minute;
 
 function tick() {
-  const t = now(), runs = running(data, t);
+  const t = now(), runs = running(pool(), t);
   live = new Map(runs.map(r => [key(r), r]));
-  $("count").textContent = `${runs.length} locals running, ${clock(t)}`;
+  $("count").textContent = `${runs.length} ${state.ac ? "AC " : ""}locals running, ${clock(t)}`;
   liveNote(runs);
   if (Math.floor(t) !== minute) { minute = Math.floor(t); render(); }
   if (!ready) return;
@@ -146,59 +155,62 @@ function tick() {
   })));
 }
 
-// ---------- ride: a camera behind the train, 3D coaches and the next-station board
-let ride = null;
+// ---------- ride: the 3D scene (scene.js, loaded on first use) and the next-station board
+let ride = null, railData = null;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const M = [1 / (111320 * Math.cos(19.1 * Math.PI / 180)), 1 / 110570]; // degrees per metre
-const COACHES = 12, LENGTH = 21; // drawn about twice real width so the train reads on a map
+const LIGHT = { Now: null, Noon: 12, Sunset: 18.1, Night: 21 };
+const sign = r => `${name(r.stops.at(-1)).toUpperCase()} ${r.trip[4] ? "F" : "S"}`;
 
-function startRide() {
-  if (!ready || !state.open) return;
-  ride = { key: key(state.open), line: route(data, state.open), last: performance.now(), drawn: 0, leg: -1, near: false, zoom: calm.matches ? 15 : 17, cam: null, on: $("voice").getAttribute("aria-pressed") === "true" };
-  document.body.classList.add("riding"); $("ride").hidden = false;
-  map.setLayoutProperty("buildings", "visibility", "visible");
-  for (const l of ["trains", "labels"]) map.setFilter(l, ["!=", ["get", "key"], ride.key]);
-  $("endRide").focus({ preventScroll: true });
-  requestAnimationFrame(rideFrame);
+async function startRide() {
+  const r = state.open, button = document.querySelector("[data-ride]");
+  if (!ready || !r || ride) return;
+  button.disabled = true; button.textContent = "Getting the train ready…";
+  try {
+    const [{ createRide }, rails] = await Promise.all([import("./scene.js?v=3"), railData ??= fetch("rails.json?v=3").then(r => { if (!r.ok) throw r.status; return r.json(); }).catch(e => { railData = null; throw e; })]);
+    if (state.open !== r || ride) return;
+    const line = railPath(data, rails, r);
+    const world = createRide({ container: $("map"), map, rails, path: line, ac: !!r.trip[1], sign: sign(r), calm: calm.matches,
+      label: i => { const s = data.stations[i]; return [s[1] || s[0], s[5] || s[0], s[0]]; }, stopLabel: i => pf(r, r.stops.indexOf(i)).split("/")[0] });
+    ride = { key: key(r), world, line, rails, paths: new Map(), last: performance.now(), drawn: -1e9, looked: -1e9, around: [], at: null, leg: -1, near: false, on: $("voice").getAttribute("aria-pressed") === "true" };
+    document.body.classList.add("riding"); $("ride").hidden = false;
+    setView("chase"); $("endRide").focus({ preventScroll: true });
+    requestAnimationFrame(rideFrame);
+  } catch (e) { console.error(e); ride?.world.end(); ride = null; document.body.classList.remove("riding"); $("ride").hidden = true; $("msg").textContent = "The 3D ride could not start on this device."; }
+  if (button.isConnected) { button.disabled = false; button.textContent = "Ride this train in 3D"; }
 }
 function endRide() {
   if (!ride) return;
-  ride = null; window.speechSynthesis?.cancel();
+  const { world } = ride;
+  ride = null; world.end(); window.speechSynthesis?.cancel();
   document.body.classList.remove("riding"); $("ride").hidden = true;
-  map.setLayoutProperty("buildings", "visibility", "none");
-  for (const l of ["trains", "labels"]) map.setFilter(l, null);
-  map.getSource("coaches").setData(fc([]));
-  map.easeTo({ pitch: 0, bearing: 0, zoom: 12.5 });
+  map.resize();
+  if (state.open) map.easeTo({ center: place(state.open).at, pitch: 0, bearing: 0, zoom: 12.5 });
 }
-const heading = (a, b) => Math.atan2((b[0] - a[0]) / M[0], (b[1] - a[1]) / M[1]);
-
-function coach(line, front, color) {
-  const a = pointAt(line, front - LENGTH), b = pointAt(line, front), h = heading(a, b);
-  const box = (from, to, half) => { // corners measured back from the nose of this coach
-    const c = (along, side) => [b[0] + (Math.sin(h) * along + Math.cos(h) * side) * M[0], b[1] + (Math.cos(h) * along - Math.sin(h) * side) * M[1]];
-    return [[c(from, -half), c(to, -half), c(to, half), c(from, half), c(from, -half)]];
-  };
-  const body = box(-LENGTH + 1.5, 0, 4);
-  return [[0.8, 3, color], [3, 5, "#26313c"], [5, 5.8, "#e9edf0"], [5.8, 7.5, color]].map(([base, top, color]) => feature("Polygon", body, { base, top, color }));
-}
+function setView(v) { ride?.world.view(v); for (const b of $("views").children) b.setAttribute("aria-pressed", b.dataset.cam === v); }
+$("views").onclick = e => { const v = e.target.closest("button")?.dataset.cam; if (v) setView(v); };
+$("light").onclick = () => { const k = Object.keys(LIGHT); $("light").textContent = k[(k.indexOf($("light").textContent) + 1) % k.length]; };
 
 function rideFrame(time) {
   const r = state.open;
   if (!ride || !r || key(r) !== ride.key || now() - r.base >= r.trip[7].at(-1)) return endRide();
   requestAnimationFrame(rideFrame);
   const dt = Math.min(0.1, (time - ride.last) / 1000); ride.last = time;
-  const { line } = ride, where = t => { const { leg, f } = progress(r, t); return line.stopAt[leg] + f * (line.stopAt[leg + 1] - line.stopAt[leg]); };
-  const t = now(), head = where(t), total = COACHES * LENGTH, front = Math.max(head, Math.min(total, line.at.at(-1)));
-  const aim = pointAt(line, front - 60), turn = heading(pointAt(line, front - 200), pointAt(line, front + 120)) * 180 / Math.PI;
-  const want = { x: aim[0], y: aim[1], zoom: ride.zoom, pitch: calm.matches ? 0 : 64, bearing: calm.matches ? 0 : turn };
-  const c = ride.cam ??= { x: map.getCenter().lng, y: map.getCenter().lat, zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
-  const ease = calm.matches ? 1 : 1 - Math.exp(-dt * 2.2);
-  want.bearing = c.bearing + ((want.bearing - c.bearing + 540) % 360 + 360) % 360 - 180;
-  for (const k in want) c[k] += (want[k] - c[k]) * ease;
-  map.jumpTo({ center: [c.x, c.y], zoom: c.zoom, pitch: c.pitch, bearing: c.bearing });
-  if (time - ride.drawn < 100) return;
+  const { line, world } = ride, spotOn = (run, way, t) => { const { leg, f } = progress(run, t); return way.stopAt[leg] + f * (way.stopAt[leg + 1] - way.stopAt[leg]); }, where = t => spotOn(r, line, t);
+  const t = now(), head = where(t);
+  // a fresh delay report moves the train: glide to the new place unless it is far off
+  ride.at = ride.at === null || Math.abs(head - ride.at) > 1500 ? head : ride.at + (head - ride.at) * (1 - Math.exp(-dt * 3));
+  if (time - ride.looked > 1000) { // the trains close enough to see, nearest first
+    ride.looked = time;
+    const me = place(r).at, far = o => { const p = place(o).at; return Math.hypot((p[0] - me[0]) * 105, (p[1] - me[1]) * 111); };
+    ride.around = running(data, t).filter(o => key(o) !== ride.key && far(o) < 2).sort((a, b) => far(a) - far(b)).slice(0, 8);
+  }
+  const traffic = ride.around.map(o => {
+    const k = key(o); if (!ride.paths.has(k)) ride.paths.set(k, railPath(data, ride.rails, o));
+    const path = ride.paths.get(k); return { key: k, path, centre: spotOn(o, path, t), ac: !!o.trip[1], sign: sign(o) };
+  });
+  world.draw(ride.at, time / 1000, LIGHT[$("light").textContent] ?? (t % 1440) / 60, traffic, $("ride").offsetHeight + 34);
+  if (time - ride.drawn < 250) return;
   ride.drawn = time;
-  map.getSource("coaches").setData(fc(Array.from({ length: COACHES }, (_, i) => coach(line, front - i * LENGTH, LINES[r.trip[2]][1])).flat()));
   rideBoard(r, t, (head - where(t - 1 / 60)) * 3.6);
 }
 
@@ -207,8 +219,8 @@ function rideBoard(r, t, speed) {
   const lang = Math.floor(Date.now() / 3000) % 3;
   const say = near ? ["स्टेशन येत आहे", "स्टेशन आ रहा है", "Arriving at"] : ["पुढील स्टेशन", "अगला स्टेशन", "Next station"];
   const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
-  put("rideLine", say[lang]); put("rideName", [s[1] || s[0], s[5] || s[0], s[0]][lang]);
-  put("rideInfo", `${name(r.stops.at(-1))} ${kind(r.trip)} · about ${Math.max(0, Math.round(speed))} km/h · ${left < 1 ? "under 1 min" : `${Math.ceil(left)} min`} · ${r.late === null ? "timetable only" : r.late > 1 ? `${r.late} min late` : "on time"}`);
+  const to = pf(r, leg + 1); put("rideLine", say[lang] + (to ? ` · PF ${to}` : "")); put("rideName", [s[1] || s[0], s[5] || s[0], s[0]][lang]);
+  put("rideInfo", `${title(r)}${r.trip[1] ? " AC" : ""} · about ${Math.max(0, Math.round(speed))} km/h · ${left < 1 ? "under 1 min" : `${Math.ceil(left)} min`} · ${r.late === null ? "timetable only" : r.late > 1 ? `${r.late} min late` : "on time"}`);
   if (ride.leg !== leg) { ride.leg = leg; ride.near = near; announce(s, near); }
   else if (near && !ride.near) { ride.near = true; announce(s, true); }
 }
@@ -225,22 +237,21 @@ function announce(s, near) {
 }
 $("voice").onclick = () => {
   const on = $("voice").getAttribute("aria-pressed") !== "true";
-  $("voice").setAttribute("aria-pressed", on); $("voice").textContent = `Announcements ${on ? "on" : "off"}`;
+  $("voice").setAttribute("aria-pressed", on); $("voice").textContent = `Voice ${on ? "on" : "off"}`;
   if (!ride) return;
   ride.on = on;
   if (on) announce(data.stations[state.open.stops[ride.leg + 1]], ride.near); else window.speechSynthesis?.cancel();
 };
 $("endRide").onclick = endRide;
 addEventListener("keydown", e => { if (e.key === "Escape") endRide(); });
-$("map").addEventListener("wheel", e => { if (ride) ride.zoom = Math.max(14, Math.min(18, ride.zoom - e.deltaY / 500)); }, { passive: true });
 
 // ---------- live delays, from Loko's public API: https://loko.devh.in/docs
-// Its rules ask for calls only while a person is using the app: so every 2 minutes at most,
+// Its rules ask for calls only while a person is using the app: so once a minute at most,
 // only while this tab is on screen, and not once it has gone 15 minutes without a touch.
 let asked = -Infinity, got = null, failed = false, touched = Date.now();
 const idle = () => Date.now() - touched > 900000;
 async function refreshLive() {
-  if (shift || document.hidden || idle() || Date.now() - asked < 120000) return;
+  if (shift || document.hidden || idle() || Date.now() - asked < 60000) return;
   asked = Date.now();
   try {
     const r = await fetch("https://lokox.devh.in/api/v1/live/map", { signal: AbortSignal.timeout(15000), credentials: "omit", referrerPolicy: "no-referrer" });
@@ -281,7 +292,6 @@ map?.once("style.load", () => {
   map.addSource("stations", { type: "geojson", data: fc(data.stations.map((s, id) => feature("Point", s.slice(2, 4), { id, name: s[0], rank: -s[4].length }))) });
   map.addSource("trains", { type: "geojson", data: fc([]) });
   map.addLayer({ id: "track", type: "line", source: "track", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": color, "line-width": ["interpolate", ["linear"], ["zoom"], 9, 2, 14, 5], "line-opacity": 0.45 } });
-  map.addSource("coaches", { type: "geojson", data: fc([]) });
   map.addLayer({ id: "stations", type: "circle", source: "stations", paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 2, 14, 6], "circle-color": "#fff", "circle-stroke-color": "#16191d", "circle-stroke-width": 1.5 } });
   map.addLayer({ id: "names", type: "symbol", source: "stations", minzoom: 10, layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 12, "text-anchor": "left", "text-offset": [0.9, 0], "symbol-sort-key": ["get", "rank"] }, paint: { "text-color": "#16191d", "text-halo-color": "#fff", "text-halo-width": 1.5 } });
   // trains keep to the left of the track, so up and down trains do not overlap
@@ -289,8 +299,6 @@ map?.once("style.load", () => {
     "icon-image": ["concat", "t", ["get", "line"]], "icon-rotate": ["get", "bearing"], "icon-rotation-alignment": "map", "icon-offset": [-7, 0], "icon-allow-overlap": true, "icon-ignore-placement": true,
     "icon-size": ["interpolate", ["linear"], ["zoom"], 9, ["case", ["==", ["get", "on"], 1], 0.9, 0.5], 13, ["case", ["==", ["get", "on"], 1], 1.5, 1]] }, paint: { "icon-opacity": ["case", ["get", "live"], 1, 0.4] } });
   map.addLayer({ id: "labels", type: "symbol", source: "trains", minzoom: 12.5, layout: { "text-field": ["get", "label"], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-anchor": "right", "text-offset": [-1.8, 0] }, paint: { "text-color": color, "text-halo-color": "#fff", "text-halo-width": 2 } });
-  map.addLayer({ id: "buildings", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building", minzoom: 14, layout: { visibility: "none" }, paint: { "fill-extrusion-color": "#d5dbe1", "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8], "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0], "fill-extrusion-opacity": 0.75 } });
-  map.addLayer({ id: "coaches", type: "fill-extrusion", source: "coaches", paint: { "fill-extrusion-color": ["get", "color"], "fill-extrusion-base": ["get", "base"], "fill-extrusion-height": ["get", "top"] } });
   map.on("click", e => {
     if (ride) return;
     const hit = map.queryRenderedFeatures([[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]], { layers: ["trains", "stations"] });
@@ -301,6 +309,11 @@ map?.once("style.load", () => {
   for (const l of ["trains", "stations"]) { map.on("mouseenter", l, () => map.getCanvas().style.cursor = "pointer"); map.on("mouseleave", l, () => map.getCanvas().style.cursor = ""); }
   ready = true; tick();
 });
+$("ac").onclick = () => {
+  state.ac = !state.ac; store.set("ac", state.ac ? "1" : "0"); $("ac").setAttribute("aria-pressed", state.ac);
+  if (state.ac && state.open && !state.open.trip[1]) state.open = null;
+  minute = null; tick();
+};
 $("lines").onclick = e => {
   const b = e.target.closest("button"); if (!b) return;
   const k = b.dataset.line, off = !state.hidden.delete(k); if (off) state.hidden.add(k);

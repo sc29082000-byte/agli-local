@@ -1,7 +1,7 @@
 // node test.mjs
 import assert from "node:assert";
 import { readFileSync } from "node:fs";
-import { istMinutes, parseLive, running, progress, along, route, pointAt, departures, journeys } from "./logic.js";
+import { istMinutes, parseLive, running, progress, along, railPath, departures, journeys } from "./logic.js";
 const data = JSON.parse(readFileSync(new URL("data.json", import.meta.url)));
 const at = s => istMinutes(Date.parse(s + ":00+05:30"));
 const id = n => { const i = data.stations.findIndex(s => s[0] === n); assert(i >= 0, n); return i; };
@@ -29,9 +29,24 @@ const same = t => running(data, t).find(r => r.trip === run.trip);
 assert.equal(same(mon)?.late ?? 20, 20);
 assert(same(end + 10)?.late === 20 && same(end + 10).base === run.base + 20);
 assert(!(same(mon + 1440)?.late));
-// the measured route passes through its stations in order
-const line = route(data, run);
-assert.equal(line.stopAt.length, run.stops.length);
-run.stops.forEach((s, i) => { const p = pointAt(line, line.stopAt[i]), q = data.stations[s]; assert(Math.hypot((p[0] - q[2]) * 105, (p[1] - q[3]) * 111) < 0.5, q[0]); });
-assert(line.stopAt.every((m, i) => !i || m > line.stopAt[i - 1]));
+// every stop has a platform (Dahanu Road is not mapped), and the ride has real tracks for every leg that has both
+const rails = JSON.parse(readFileSync(new URL("rails.json", import.meta.url)));
+for (const t of data.trips) data.patterns[t[6]].forEach((s, i, p) => {
+  const [a, b] = [data.pf[t[8]][i], data.pf[t[8]][i + 1]].map(x => x?.split("/")[0]);
+  assert(a || data.stations[s][0] === "Dahanu Road", data.stations[s][0]);
+  if (a && b) assert(rails.legs[`${s}:${a}>${p[i + 1]}:${b}`], "no track");
+});
+// each ride passes its stations in order, on tracks that run close to them and never turn sharply
+for (const run of running(data, mon)) {
+  const way = railPath(data, rails, run); assert.equal(way.stopAt.length, run.stops.length);
+  run.stops.forEach((s, i) => {
+    const p = way.pts[way.at.indexOf(way.stopAt[i])], q = data.stations[s]; assert(!i || way.stopAt[i] > way.stopAt[i - 1]);
+    assert(Math.hypot(p[0] - (q[2] - 72.8) * 105190, p[1] - (q[3] - 19) * 110570) < 450, q[0]);
+  });
+  if (!run.stops.includes(id("Dahanu Road"))) for (let i = 1; i < way.pts.length - 1; i++) { // Dahanu Road has no mapped tracks
+    const [a, b, c] = [way.pts[i - 1], way.pts[i], way.pts[i + 1]], turn = Math.atan2(b[1] - a[1], b[0] - a[0]) - Math.atan2(c[1] - b[1], c[0] - b[0]);
+    if (way.stopAt.includes(way.at[i]) && Math.cos(turn) < -0.99) { assert(data.stations[run.stops[way.stopAt.indexOf(way.at[i])]][0] === "Wadala Road"); continue; } // Panvel to Andheri trains do turn back here
+    assert(Math.cos(turn) > 0.9 || Math.min(Math.hypot(b[0] - a[0], b[1] - a[1]), Math.hypot(c[0] - b[0], c[1] - b[1])) < 1.5, `sharp turn on ${run.trip[0]} at ${b}`);
+  }
+}
 console.log("ok", running(data, mon).length, "trains Mon 9am; Churchgate>Thane via", data.stations[change[0].legs[1].stops[change[0].legs[1].i]][0], change[0].arr - change[0].dep, "min");
